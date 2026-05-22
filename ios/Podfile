@@ -1,0 +1,48 @@
+platform :ios, '15.1'
+
+require_relative '../node_modules/react-native/scripts/react_native_pods'
+require_relative '../node_modules/react-native-permissions/scripts/setup'
+
+ENV['RCT_NEW_ARCH_ENABLED'] = '1'   # <-- NEW ARCH ON (must be BEFORE use_react_native!)
+
+prepare_react_native_project!
+
+target 'CourseWalk' do
+  config = use_native_modules!
+
+  use_react_native!(
+    :path => config[:reactNativePath],
+    :hermes_enabled => true,      # RN 0.82 expects Hermes
+    :fabric_enabled => true,      # REQUIRED
+    :app_path => "#{Pod::Config.instance.installation_root}/.."
+  )
+
+  pod 'RNVectorIcons', :path => '../node_modules/react-native-vector-icons'
+  pod 'RNPermissions', :path => '../node_modules/react-native-permissions'
+  setup_permissions(%w[Camera PhotoLibrary])
+end
+
+post_install do |installer|
+  react_native_post_install(installer)
+  fmt_base = File.join(installer.sandbox.root, 'fmt', 'include', 'fmt', 'base.h')
+  if File.exist?(fmt_base)
+    contents = File.read(fmt_base)
+    patched = contents.gsub(
+      "#elif defined(__apple_build_version__) && __apple_build_version__ < 14000029L\n#  define FMT_USE_CONSTEVAL 0  // consteval is broken in Apple clang < 14.",
+      "#elif defined(__apple_build_version__)\n#  define FMT_USE_CONSTEVAL 0  // consteval is broken in Apple clang for this React Native build."
+    )
+    if patched != contents
+      File.chmod(0644, fmt_base)
+      File.write(fmt_base, patched)
+    end
+  end
+
+  installer.pods_project.targets.each do |t|
+    t.build_configurations.each do |c|
+      c.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '15.1'
+      if t.name == 'fmt'
+        c.build_settings['CLANG_CXX_LANGUAGE_STANDARD'] = 'c++17'
+      end
+    end
+  end
+end
